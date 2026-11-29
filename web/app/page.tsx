@@ -11,24 +11,31 @@ type Req = {
   _id: string; deviceId: string; type: string;
   status: string; createdAt: string; resultUrl?: string;
 };
-type AppEntry = { name: string; package: string; minutes?: number };
+type AppEntry  = { name: string; package: string; minutes?: number };
+type CallEntry = { number: string; name: string; type: string; duration: number; date: number };
+type SmsEntry  = { number: string; body: string; date: number };
 type ModalContent =
   | { kind: 'image'; url: string }
   | { kind: 'map'; lat: number; lng: number }
   | { kind: 'apps'; data: AppEntry[] }
-  | { kind: 'usage'; data: AppEntry[] };
+  | { kind: 'usage'; data: AppEntry[] }
+  | { kind: 'calls'; data: CallEntry[] }
+  | { kind: 'sms'; data: SmsEntry[] };
 
 const STATUS_COLOR: Record<string, string> = {
   PENDING: '#f59e0b', DONE: '#10b981', FAILED: '#ef4444',
 };
 const TYPE_META: Record<string, { icon: string; label: string }> = {
-  SCREENSHOT:   { icon: '📸', label: 'Screenshot' },
-  CAMERA_FRONT: { icon: '🤳', label: 'Oldingi kamera' },
-  CAMERA_BACK:  { icon: '📷', label: 'Orqa kamera' },
-  SCREEN_SHARE: { icon: '🖥️', label: 'Screen share' },
-  LOCATION:     { icon: '📍', label: 'Lokatsiya' },
-  APP_LIST:     { icon: '📋', label: 'Ilovalar' },
-  APP_USAGE:    { icon: '📊', label: 'Foydalanish' },
+  SCREENSHOT:        { icon: '📸', label: 'Screenshot' },
+  CAMERA_FRONT:      { icon: '🤳', label: 'Oldingi kamera' },
+  CAMERA_BACK:       { icon: '📷', label: 'Orqa kamera' },
+  SCREEN_SHARE:      { icon: '🖥️', label: 'Screen share' },
+  LOCATION:          { icon: '📍', label: 'Lokatsiya' },
+  APP_LIST:          { icon: '📋', label: 'Ilovalar' },
+  APP_USAGE:         { icon: '📊', label: 'Foydalanish' },
+  CALL_LOGS:         { icon: '📞', label: 'Qo\'ng\'iroqlar' },
+  SMS_LOGS:          { icon: '💬', label: 'SMS' },
+  NOTIFICATION_LOGS: { icon: '🔔', label: 'Bildirishnomalar' },
 };
 
 function timeAgo(dateStr: string) {
@@ -37,6 +44,9 @@ function timeAgo(dateStr: string) {
   if (sec < 3600) return `${Math.floor(sec / 60)}d oldin`;
   if (sec < 86400) return `${Math.floor(sec / 3600)}s oldin`;
   return `${Math.floor(sec / 86400)}k oldin`;
+}
+function fmtDate(ts: number) {
+  return new Date(ts).toLocaleString('uz-UZ', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 function batteryColor(b?: number) {
   if (b == null) return '#6b7280';
@@ -51,7 +61,7 @@ function isImageType(t: string) {
   return ['SCREENSHOT','CAMERA_FRONT','CAMERA_BACK','SCREEN_SHARE'].includes(t);
 }
 function isJsonType(t: string) {
-  return ['APP_LIST','APP_USAGE'].includes(t);
+  return ['APP_LIST','APP_USAGE','CALL_LOGS','SMS_LOGS','NOTIFICATION_LOGS'].includes(t);
 }
 
 const S = {
@@ -128,6 +138,7 @@ export default function Home() {
   const [loadingId, setLoadingId]   = useState<string|null>(null);
   const [deletingId, setDeletingId] = useState<string|null>(null);
   const prevDoneIds = useRef<Set<string>>(new Set());
+  const router = useRouter();
 
   function playBeep() {
     try {
@@ -234,9 +245,14 @@ export default function Home() {
     }
     if (isJsonType(r.type)) {
       try {
-        const res = await fetch(r.resultUrl);
-        const data: AppEntry[] = await res.json();
-        setModal({ kind: r.type === 'APP_LIST' ? 'apps' : 'usage', data });
+        const res  = await fetch(r.resultUrl);
+        const data = await res.json();
+        const kind = r.type === 'APP_LIST'  ? 'apps'
+          : r.type === 'APP_USAGE'  ? 'usage'
+          : r.type === 'CALL_LOGS'  ? 'calls'
+          : r.type === 'SMS_LOGS'   ? 'sms'
+          : 'apps';
+        setModal({ kind, data } as ModalContent);
       } catch (_) {}
       setLoadingId(null); return;
     }
@@ -246,10 +262,10 @@ export default function Home() {
 
   const filtered = requests.filter(r => filter === 'ALL' || r.status === filter);
   const counts = {
-    ALL: requests.length,
+    ALL:     requests.length,
     PENDING: requests.filter(r => r.status === 'PENDING').length,
-    DONE: requests.filter(r => r.status === 'DONE').length,
-    FAILED: requests.filter(r => r.status === 'FAILED').length,
+    DONE:    requests.filter(r => r.status === 'DONE').length,
+    FAILED:  requests.filter(r => r.status === 'FAILED').length,
   };
   const offlineCount = devices.filter(d => !d.online).length;
 
@@ -257,10 +273,11 @@ export default function Home() {
     { type: 'SCREENSHOT',   label: '📸 Screenshot' },
     { type: 'CAMERA_FRONT', label: '🤳 Selfie' },
     { type: 'CAMERA_BACK',  label: '📷 Orqa kamera' },
-    { type: 'SCREEN_SHARE', label: '🖥️ Screen share' },
     { type: 'LOCATION',     label: '📍 Lokatsiya' },
     { type: 'APP_LIST',     label: '📋 Ilovalar' },
     { type: 'APP_USAGE',    label: '📊 Foydalanish' },
+    { type: 'CALL_LOGS',    label: '📞 Qo\'ng\'iroqlar' },
+    { type: 'SMS_LOGS',     label: '💬 SMS' },
   ];
 
   return (
@@ -275,7 +292,11 @@ export default function Home() {
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
           <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#10b981', boxShadow: '0 0 8px #10b981', display: 'inline-block' }}/>
           <span style={{ fontSize: 12, color: '#64748b' }}>{devices.filter(d=>d.online).length} online</span>
-          <button onClick={async () => { await fetch('/api/auth', { method: 'DELETE' }); window.location.href = '/login'; }} style={{ marginLeft: 8, padding: '5px 12px', background: 'rgba(239,68,68,0.15)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: 8, color: '#fca5a5', fontSize: 12, cursor: 'pointer' }}>🚪 Chiqish</button>
+          <button
+            onClick={async () => { await fetch('/api/auth', { method: 'DELETE' }); router.push('/login'); }}
+            style={{ marginLeft: 8, padding: '5px 12px', background: 'rgba(239,68,68,0.15)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: 8, color: '#fca5a5', fontSize: 12, cursor: 'pointer' }}>
+            🚪 Chiqish
+          </button>
         </div>
       </header>
 
@@ -315,11 +336,8 @@ export default function Home() {
           <div key={d._id} style={{
             ...S.card,
             borderColor: d.online ? 'rgba(16,185,129,0.3)' : 'rgba(255,255,255,0.07)',
-            background: d.online
-              ? 'rgba(16,185,129,0.05)'
-              : 'rgba(255,255,255,0.03)',
+            background:  d.online ? 'rgba(16,185,129,0.05)' : 'rgba(255,255,255,0.03)',
           }}>
-            {/* Device header */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
               <div style={{ position: 'relative' }}>
                 <span style={{ fontSize: 32 }}>📱</span>
@@ -328,8 +346,7 @@ export default function Home() {
                   width: 10, height: 10, borderRadius: '50%',
                   background: d.online ? '#10b981' : '#475569',
                   boxShadow: d.online ? '0 0 8px #10b981' : 'none',
-                  border: '2px solid #1a1a2e',
-                  display: 'block',
+                  border: '2px solid #1a1a2e', display: 'block',
                 }}/>
               </div>
               <div style={{ flex: 1 }}>
@@ -338,8 +355,6 @@ export default function Home() {
                   {d.online ? '🟢 Online' : `⚫ Offline · ${timeAgo(d.lastSeen)}`}
                 </div>
               </div>
-
-              {/* Battery */}
               {d.battery != null && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'rgba(255,255,255,0.06)', padding: '4px 10px', borderRadius: 8 }}>
                   <div style={{ width: 22, height: 11, border: `1.5px solid ${batteryColor(d.battery)}`, borderRadius: 3, position: 'relative' }}>
@@ -349,25 +364,16 @@ export default function Home() {
                   <span style={{ fontSize: 12, fontWeight: 600, color: batteryColor(d.battery) }}>{d.battery}%</span>
                 </div>
               )}
-
-              {/* O'chirish */}
-              <button onClick={() => deleteDevice(d._id, d.name)}
-                disabled={deletingId === d._id}
+              <button onClick={() => deleteDevice(d._id, d.name)} disabled={deletingId === d._id}
                 style={{ ...S.btnAction, color: '#f87171', borderColor: 'rgba(248,113,113,0.3)', background: 'rgba(248,113,113,0.08)' }}>
                 {deletingId === d._id ? '...' : '🗑 O\'chirish'}
               </button>
             </div>
-
-            {/* Tugmalar */}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {BTNS.map(({ type, label }) => (
                 <button key={type} onClick={() => sendReq(d.deviceId, type)}
                   disabled={!d.online}
-                  style={{
-                    ...S.btnAction,
-                    opacity: d.online ? 1 : 0.4,
-                    cursor: d.online ? 'pointer' : 'not-allowed',
-                  }}>
+                  style={{ ...S.btnAction, opacity: d.online ? 1 : 0.4, cursor: d.online ? 'pointer' : 'not-allowed' }}>
                   {label}
                 </button>
               ))}
@@ -388,17 +394,13 @@ export default function Home() {
               </button>
             )}
           </div>
-
-          {/* Filter */}
           <div style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
             {(['ALL','PENDING','DONE','FAILED'] as const).map(f => (
               <button key={f} onClick={() => setFilter(f)}
                 style={{
                   padding: '5px 14px', borderRadius: 20, fontSize: 12, fontWeight: 600, cursor: 'pointer',
                   border: filter === f ? 'none' : '1px solid rgba(255,255,255,0.1)',
-                  background: filter === f
-                    ? 'linear-gradient(135deg, #6366f1, #8b5cf6)'
-                    : 'rgba(255,255,255,0.05)',
+                  background: filter === f ? 'linear-gradient(135deg, #6366f1, #8b5cf6)' : 'rgba(255,255,255,0.05)',
                   color: filter === f ? '#fff' : '#64748b',
                   boxShadow: filter === f ? '0 2px 10px rgba(99,102,241,0.4)' : 'none',
                 }}>
@@ -406,13 +408,11 @@ export default function Home() {
               </button>
             ))}
           </div>
-
           {filtered.length === 0 && (
             <div style={{ textAlign: 'center', padding: '32px 0', color: '#475569', fontSize: 14 }}>
               So'rovlar yo'q
             </div>
           )}
-
           {filtered.map(r => {
             const meta = TYPE_META[r.type] ?? { icon: '📋', label: r.type };
             const hasResult = r.resultUrl && r.status === 'DONE';
@@ -425,12 +425,11 @@ export default function Home() {
                 ) : (
                   <span style={{ width: 52, textAlign: 'center', fontSize: 24, flexShrink: 0 }}>{meta.icon}</span>
                 )}
-
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <span style={{ fontSize: 13, fontWeight: 600, color: '#e2e8f0' }}>{meta.label}</span>
                     <span style={{ fontSize: 11, fontWeight: 700, color: STATUS_COLOR[r.status] ?? '#6b7280',
-                      background: `${STATUS_COLOR[r.status]}20`, padding: '2px 8px', borderRadius: 10 }}>
+                      background: `${STATUS_COLOR[r.status] ?? '#6b7280'}20`, padding: '2px 8px', borderRadius: 10 }}>
                       {r.status}
                     </span>
                   </div>
@@ -438,7 +437,6 @@ export default function Home() {
                     {dev?.name ?? r.deviceId.slice(0,8)} · {timeAgo(r.createdAt)}
                   </div>
                 </div>
-
                 {hasResult && (
                   <button onClick={() => openResult(r)} disabled={loadingId === r._id}
                     style={{ ...S.btnPrimary, padding: '5px 12px', fontSize: 12, flexShrink: 0 }}>
@@ -453,16 +451,29 @@ export default function Home() {
         </div>
       </div>
 
-      {/* Modal */}
+      {/* ═══ Modal ═══ */}
       {modal && (
-        <div onClick={() => setModal(null)}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.92)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: 20 }}>
-          <div onClick={e => e.stopPropagation()}
-            style={{ background: '#1e1e2e', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 20, overflow: 'hidden', maxWidth: '95vw', maxHeight: '90vh', overflowY: 'auto', position: 'relative' }}>
+        <div onClick={() => setModal(null)} style={{
+          position: 'fixed', inset: 0,
+          background: 'rgba(0,0,0,0.92)', backdropFilter: 'blur(8px)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          zIndex: 9999, padding: 20,
+        }}>
+          <div onClick={e => e.stopPropagation()} style={{
+            background: '#1e1e2e',
+            border: '1px solid rgba(255,255,255,0.1)',
+            borderRadius: 20, overflow: 'hidden',
+            maxWidth: '95vw', maxHeight: '90vh', overflowY: 'auto',
+            position: 'relative',
+          }}>
+            <button onClick={() => setModal(null)} style={{
+              position: 'sticky', top: 8, float: 'right', margin: '8px 8px 0 0',
+              width: 32, height: 32, borderRadius: '50%',
+              background: 'rgba(255,255,255,0.1)', border: 'none',
+              cursor: 'pointer', fontSize: 18, fontWeight: 700, color: '#e2e8f0', zIndex: 10,
+            }}>×</button>
 
-            <button onClick={() => setModal(null)}
-              style={{ position: 'sticky', top: 8, float: 'right', margin: '8px 8px 0 0', width: 32, height: 32, borderRadius: '50%', background: 'rgba(255,255,255,0.1)', border: 'none', cursor: 'pointer', fontSize: 18, fontWeight: 700, color: '#e2e8f0', zIndex: 10 }}>×</button>
-
+            {/* Rasm */}
             {modal.kind === 'image' && (
               <div>
                 <img src={modal.url} alt="result" style={{ maxWidth: '88vw', maxHeight: '80vh', display: 'block' }}/>
@@ -475,6 +486,7 @@ export default function Home() {
               </div>
             )}
 
+            {/* Xarita */}
             {modal.kind === 'map' && (
               <div style={{ padding: 24 }}>
                 <h3 style={{ fontSize: 16, fontWeight: 700, margin: '0 0 16px', color: '#f1f5f9' }}>📍 Bolaning joylashuvi</h3>
@@ -494,6 +506,7 @@ export default function Home() {
               </div>
             )}
 
+            {/* Ilovalar ro'yxati */}
             {modal.kind === 'apps' && (
               <div style={{ padding: 24, minWidth: 340 }}>
                 <h3 style={{ fontSize: 16, fontWeight: 700, margin: '0 0 4px', color: '#f1f5f9' }}>📋 O'rnatilgan ilovalar</h3>
@@ -509,6 +522,7 @@ export default function Home() {
               </div>
             )}
 
+            {/* Foydalanish statistikasi */}
             {modal.kind === 'usage' && (
               <div style={{ padding: 24, minWidth: 380 }}>
                 <h3 style={{ fontSize: 16, fontWeight: 700, margin: '0 0 4px', color: '#f1f5f9' }}>📊 So'nggi 24 soat</h3>
@@ -537,6 +551,61 @@ export default function Home() {
                 </div>
               </div>
             )}
+
+            {/* Qo'ng'iroqlar tarixi */}
+            {modal.kind === 'calls' && (
+              <div style={{ padding: 24, minWidth: 420 }}>
+                <h3 style={{ fontSize: 16, fontWeight: 700, margin: '0 0 4px', color: '#f1f5f9' }}>📞 Qo'ng'iroqlar tarixi</h3>
+                <p style={{ fontSize: 12, color: '#475569', margin: '0 0 16px' }}>So'nggi {modal.data.length} ta qo'ng'iroq</p>
+                <div style={{ display: 'grid', gap: 4 }}>
+                  {modal.data.map((c, i) => {
+                    const isIn   = c.type === 'INCOMING';
+                    const isOut  = c.type === 'OUTGOING';
+                    const isMiss = c.type === 'MISSED';
+                    const icon   = isIn ? '📲' : isOut ? '📤' : '📵';
+                    const clr    = isIn ? '#10b981' : isOut ? '#6366f1' : '#ef4444';
+                    const label  = isIn ? 'Kiruvchi' : isOut ? 'Chiquvchi' : 'O\'tkazib yuborilgan';
+                    const dur    = c.duration > 0 ? `${Math.floor(c.duration/60)}:${String(c.duration%60).padStart(2,'0')}` : '—';
+                    return (
+                      <div key={i} style={{ padding: '10px 14px', background: i%2===0 ? 'rgba(255,255,255,0.04)' : 'transparent', borderRadius: 8, display: 'flex', gap: 12, alignItems: 'center' }}>
+                        <span style={{ fontSize: 20, flexShrink: 0 }}>{icon}</span>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: 13, fontWeight: 600, color: '#e2e8f0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {c.name || c.number}
+                          </div>
+                          {c.name && <div style={{ fontSize: 11, color: '#64748b' }}>{c.number}</div>}
+                        </div>
+                        <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                          <div style={{ fontSize: 12, color: clr, fontWeight: 600 }}>{label}</div>
+                          <div style={{ fontSize: 11, color: '#64748b' }}>{dur}</div>
+                          <div style={{ fontSize: 10, color: '#475569' }}>{fmtDate(c.date)}</div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* SMS tarixi */}
+            {modal.kind === 'sms' && (
+              <div style={{ padding: 24, minWidth: 400 }}>
+                <h3 style={{ fontSize: 16, fontWeight: 700, margin: '0 0 4px', color: '#f1f5f9' }}>💬 SMS tarixi</h3>
+                <p style={{ fontSize: 12, color: '#475569', margin: '0 0 16px' }}>So'nggi {modal.data.length} ta xabar</p>
+                <div style={{ display: 'grid', gap: 6 }}>
+                  {modal.data.map((s, i) => (
+                    <div key={i} style={{ padding: '12px 14px', background: 'rgba(255,255,255,0.04)', borderRadius: 10, border: '1px solid rgba(255,255,255,0.06)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                        <span style={{ fontSize: 13, fontWeight: 600, color: '#6366f1' }}>{s.number}</span>
+                        <span style={{ fontSize: 11, color: '#475569' }}>{fmtDate(s.date)}</span>
+                      </div>
+                      <div style={{ fontSize: 13, color: '#cbd5e1', lineHeight: 1.5, wordBreak: 'break-word' }}>{s.body}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
           </div>
         </div>
       )}
