@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
 const PUBLIC_PATHS = ['/login', '/api/auth'];
-const DEVICE_PATHS = ['/api/device/', '/api/request/pending', '/api/upload'];
+const DEVICE_PATHS = ['/api/device/', '/api/request/pending', '/api/request/status', '/api/upload'];
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
