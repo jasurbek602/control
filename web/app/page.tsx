@@ -559,13 +559,13 @@ export default function Home() {
                 <p style={{ fontSize: 12, color: '#475569', margin: '0 0 16px' }}>So'nggi {modal.data.length} ta qo'ng'iroq</p>
                 <div style={{ display: 'grid', gap: 4 }}>
                   {modal.data.map((c, i) => {
-                    const isIn   = c.type === 'INCOMING';
-                    const isOut  = c.type === 'OUTGOING';
-                    const isMiss = c.type === 'MISSED';
-                    const icon   = isIn ? '📲' : isOut ? '📤' : '📵';
-                    const clr    = isIn ? '#10b981' : isOut ? '#6366f1' : '#ef4444';
-                    const label  = isIn ? 'Kiruvchi' : isOut ? 'Chiquvchi' : 'O\'tkazib yuborilgan';
-                    const dur    = c.duration > 0 ? `${Math.floor(c.duration/60)}:${String(c.duration%60).padStart(2,'0')}` : '—';
+                    const t = (c.type ?? '').toString().toLowerCase();
+                    const isIn  = t.includes('in') || t.includes('kir') || t === '1';
+                    const isOut = t.includes('out') || t.includes('chi') || t === '2';
+                    const icon  = isIn ? '📲' : isOut ? '📤' : '📵';
+                    const clr   = isIn ? '#10b981' : isOut ? '#6366f1' : '#ef4444';
+                    const label = isIn ? 'Kiruvchi' : isOut ? 'Chiquvchi' : 'O\'tkazib yuborilgan';
+                    const dur   = c.duration > 0 ? `${Math.floor(c.duration/60)}:${String(c.duration%60).padStart(2,'0')}` : '—';
                     return (
                       <div key={i} style={{ padding: '10px 14px', background: i%2===0 ? 'rgba(255,255,255,0.04)' : 'transparent', borderRadius: 8, display: 'flex', gap: 12, alignItems: 'center' }}>
                         <span style={{ fontSize: 20, flexShrink: 0 }}>{icon}</span>
