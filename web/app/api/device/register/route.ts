@@ -48,7 +48,7 @@ export async function POST(req: Request) {
 
 export async function GET() {
   const d = await db();
-  const devices = await d.collection('devices').find({}).sort({ lastSeen: -1 }).limit(100).toArray();
+  const devices = await d.collection('devices').find({}).sort({ _id: 1 }).limit(100).toArray();
   return NextResponse.json({
     devices: devices.map(x => ({
       ...x,
